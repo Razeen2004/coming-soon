@@ -32,17 +32,16 @@ export default function ChatInput({ onSend, disabled }: ChatInputProps) {
                 className="p-4 border rounded-tl-[12px] rounded-tr-[12px] border-[#262628] border-[2px]"
             >
                 <div className="max-w-3xl mx-auto flex">
-                    <input
-                        type="text"
+                    <textarea
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
                         placeholder="Ask me anything…"
-                        className="flex-1 p-2 focus:outline-none text-[16px] text-[#F2F2F2] bg-transparent"
+                        className="flex-1 p-2 focus:outline-none text-[16px] text-[#F2F2F2] bg-transparent text-input"
                         disabled={disabled}
                     />
                     <button
                         type="submit"
-                        className="bg-[transparent] disabled:opacity-50 submit-button"
+                        className="bg-[transparent] w-[40px] h-[40px] mt-auto disabled:opacity-50 submit-button flex items-center justify-center aspect-square"
                         disabled={disabled || !input.trim()}
                     >
                         {disabled
@@ -57,7 +56,7 @@ export default function ChatInput({ onSend, disabled }: ChatInputProps) {
             <p className="p-2 border border-[#262628] border-[2px] border-t-[0px] 
                           w-[100%] mx-auto 
                           text-[14px] text-[#999999] text-center">
-                Prompt Suite can make mistakes, so double-check it
+                AI can make mistakes, so double-check it
             </p>
         </div>
     );

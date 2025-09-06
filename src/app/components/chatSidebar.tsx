@@ -39,7 +39,6 @@ export default function ChatSidebar({
       <div
         className={`h-full flex flex-col ${isOpen ? "translate-x-0" : "translate-x"}`}
       >
-        <Image src={smallLogo} alt="Logo" width={28} height={28} className="mb-[40px] ml-[5px] mt-[5px]" />
         <button
           onClick={onNewChat}
           className="flex items-center gap-[8px] text-[14px] p-2 mb-4 w-full bg-none hover:bg-[#2D2D33]"
@@ -76,7 +75,6 @@ export default function ChatSidebar({
           ))}
         </div>
         <div className="h-[auto] mt-[auto]">
-          <Image src={upgradeBanner} alt="Prompt Suite" width={200} height={200} className="rounded-[6px] w-[100%] aspect-square" />
         </div>
       </div>
     </>

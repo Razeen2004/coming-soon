@@ -1,5 +1,4 @@
 'use client';
-
 import { useState, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import ChatSidebar from './components/chatSidebar';
@@ -10,11 +9,67 @@ import { FiMenu } from 'react-icons/fi';
 import largeLogo from "@/../public/logo.png"
 import Image from 'next/image';
 
+// --- SSE Streaming Handler ---
+async function streamSSE(
+  url: string,
+  body: any,
+  onData: (data: any) => void,
+  onDone?: () => void
+) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  
+  if (!res.body) return;
+
+  const decoder = new TextDecoder();
+  const reader = res.body.getReader();
+  let buffer = '';
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) {
+        if (onDone) onDone();
+        break;
+      }
+      
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      
+      // Keep the last incomplete line in the buffer
+      buffer = lines.pop() || '';
+      
+      for (const line of lines) {
+        if (line.trim() === '') continue;
+
+        let jsonLine = line;
+        if (jsonLine.startsWith('data: ')) {
+          jsonLine = jsonLine.slice(6);
+        }
+        try {
+          // Ollama API sends JSON objects in the format: {"model": "...", "response": "...", "done": false}
+          const data = JSON.parse(jsonLine);
+          onData(data);
+        } catch (e) {
+          console.error('Error parsing SSE line:', e, line);
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export default function Home() {
   const [chats, setChats] = useState<Chat[]>([]);
   const [currentChatId, setCurrentChatId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [thinkingContent, setThinkingContent] = useState('');
+  const [thinkingEnabled, setThinkingEnabled] = useState(true);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
@@ -27,7 +82,7 @@ export default function Home() {
     if (chatContainerRef.current) {
       chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
     }
-  }, [currentChat?.messages]);
+  }, [currentChat?.messages, thinkingContent]);
 
   // Load chats from localStorage
   useEffect(() => {
@@ -46,7 +101,7 @@ export default function Home() {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [currentChat?.messages]);
+  }, [currentChat?.messages, thinkingContent]);
 
   const handleDeleteChat = (id: string) => {
     setChats((prev) => prev.filter((chat) => chat.id !== id));
@@ -59,6 +114,7 @@ export default function Home() {
     const newChat: Chat = { id: uuidv4(), title: 'New Chat', messages: [] };
     setChats([newChat, ...chats]);
     setCurrentChatId(newChat.id);
+    setThinkingContent('');
   };
 
   const handleRegenerate = async (chatId: string) => {
@@ -102,53 +158,77 @@ export default function Home() {
     );
 
     setIsLoading(true);
+    setThinkingContent(''); // Reset thinking content
+
     try {
       // Get the current chat
       const currentChat = chats.find((c) => c.id === chatId);
-      
-      // Send the entire conversation history
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: [
-            ...(currentChat?.messages || []),  // Include all previous messages
-            userMessage,  // Add the new message
-          ],
-        }),
-      });
 
-      if (!res.ok) {
-        const errorText = await res.text();
-        throw new Error(`API error: ${res.status} - ${errorText}`);
-      }
-
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
-
-      const assistantMessage: Message = {
-        id: uuidv4(),
-        content: data.content,
-        role: 'assistant',
-      };
-
+      // Add a placeholder assistant message for streaming
+      const assistantId = uuidv4();
       setChats((prev) =>
         prev.map((chat) =>
           chat.id === chatId
-            ? { ...chat, messages: [...chat.messages, assistantMessage] }
+            ? { ...chat, messages: [...chat.messages, { id: assistantId, content: '', role: 'assistant' }] }
             : chat
         )
       );
 
-      if ((chats.find((c) => c.id === chatId)?.messages.length || 0) === 0) {
-        setChats((prev) =>
-          prev.map((chat) =>
-            chat.id === chatId
-              ? { ...chat, title: content.slice(0, 30) + '...' }
-              : chat
-          )
-        );
-      }
+      // Use SSE streaming handler
+      let assistantContent = '';
+      await streamSSE(
+        '/api/chat',
+        {
+          messages: [
+            ...(currentChat?.messages || []),
+            userMessage,
+          ],
+          thinkingEnabled,
+        },
+        (data) => {
+          // Handle the Ollama API response format
+          if (data.response) {
+            assistantContent += data.response;
+            
+            // Update the message content in real-time
+            setChats((prev) =>
+              prev.map((chat) =>
+                chat.id === chatId
+                  ? {
+                      ...chat,
+                      messages: chat.messages.map((msg) =>
+                        msg.id === assistantId
+                          ? { ...msg, content: assistantContent }
+                          : msg
+                      ),
+                    }
+                  : chat
+              )
+            );
+          }
+          
+          // You can also capture "thinking" patterns here if the model outputs them
+          if (data.response && data.response.includes('Let me think')) {
+            setThinkingContent(prev => prev + data.response);
+          }
+        },
+        () => {
+          // When the stream is done
+          setIsLoading(false);
+          setThinkingContent('');
+          
+          // Set chat title if first message
+          if ((chats.find((c) => c.id === chatId)?.messages.length || 0) === 1) {
+            setChats((prev) =>
+              prev.map((chat) =>
+                chat.id === chatId
+                  ? { ...chat, title: content.slice(0, 30) + '...' }
+                  : chat
+              )
+            );
+          }
+        }
+      );
     } catch (error: any) {
       console.error('Error fetching response:', error);
       const errorMessage: Message = {
@@ -163,13 +243,22 @@ export default function Home() {
             : chat
         )
       );
-    } finally {
       setIsLoading(false);
+      setThinkingContent('');
     }
   };
 
   return (
     <div className="flex h-screen bg-[#1A1A1D] screenbox">
+      {/* Thinking Toggle Button */}
+      <div className="fixed top-2 right-2 z-50">
+        <button
+          className={`px-4 py-2 rounded font-semibold ${thinkingEnabled ? 'bg-green-600 text-white' : 'bg-gray-600 text-white'}`}
+          onClick={() => setThinkingEnabled((prev) => !prev)}
+        >
+          {thinkingEnabled ? 'Thinking: ON' : 'Thinking: OFF'}
+        </button>
+      </div>
       {/* Sidebar */}
       <div
         className={`fixed p-2 md:static top-0 left-0 h-full w-[220px] bg-[#111] z-40 transform transition-transform duration-300 navarea 
@@ -182,6 +271,7 @@ export default function Home() {
           onSelectChat={(id) => {
             setCurrentChatId(id);
             setIsSidebarOpen(false);
+            setThinkingContent('');
           }}
           isOpen={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
@@ -220,14 +310,21 @@ export default function Home() {
                 />
               ))}
 
+              {/* Thinking indicator */}
+              {thinkingContent && (
+                <div className="p-4 my-2 bg-gray-800 rounded-lg">
+                  <div className="text-sm text-gray-400">Thinking...</div>
+                  <div className="text-gray-300">{thinkingContent}</div>
+                </div>
+              )}
+
               {(!currentChat || currentChat.messages.length === 0) && (
                 <div className="text-center text-[14px] text-[#F2F2F2] mt-[100px] px-4">
-                  <Image src={largeLogo} alt="Logo" width={200} height={80} className="mb-4 mx-auto" />
-                  <h2 className="mb-2 text-[20px]">Welcome to Prompt Suite!</h2>
+                  <h2 className="mb-2 text-[20px]">Welcome to AI BOT!</h2>
                   <p className='opacity-[0.8]'>Ask me anything, and I'll do my best to assist you.</p>
                 </div>
               )}
-              {isLoading && currentChatId && (
+              {isLoading && !thinkingContent && (
                 <ChatMessage
                   isTyping
                   message={{ id: 'typing', role: 'assistant', content: '' }}
@@ -236,7 +333,6 @@ export default function Home() {
             </div>
             <div ref={messagesEndRef} />
           </div>
-
           {/* Input */}
           <ChatInput onSend={handleSendMessage} disabled={isLoading} />
         </div>

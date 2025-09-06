@@ -8,7 +8,6 @@
 .screenbox:before {
   content: "";
   position: absolute;
-  background: url("../../../../public/bg-window.jpg");
   width: 100%;
   height: 100vh;
   background-size: cover;
@@ -240,6 +239,12 @@ body {
   /* hover effect */
 }
 
+.text-input{ 
+  max-height: 100px;
+  height: auto;
+  min-height: 40px;
+}
+
 /* For Firefox */
 .assistant-message pre {
   scrollbar-width: thin;
@@ -247,7 +252,7 @@ body {
   scrollbar-color: #444 #1e1e2f;
   /* thumb color, track color */
 }
-
+.text-input::-webkit-scrollbar,
 .chats-list-div::-webkit-scrollbar,
 .chat-area::-webkit-scrollbar {
   height: 130px;
@@ -255,14 +260,17 @@ body {
   width: 10px;
   /* vertical scrollbar width */
 }
+.text-input::-webkit-scrollbar-track,
 .chats-list-div::-webkit-scrollbar-track,
 .chat-area::-webkit-scrollbar-track {
   background: transparent;
 }
+.text-input::-webkit-scrollbar-thumb,
 .chats-list-div::-webkit-scrollbar-thumb,
 .chat-area::-webkit-scrollbar-thumb {
   background: #26262C;
 }
+.text-input::-webkit-scrollbar-thumb:hover,
 .chats-list-div::-webkit-scrollbar-thumb:hover,
 .chat-area::-webkit-scrollbar-thumb:hover {
   background: #666;
@@ -380,10 +388,30 @@ body {
 }
 
 @media screen and (max-width: 768px) {
-  
+
   .screenbox .navarea {
     margin-top: 40px;
     height: calc(100% - 40px);
   }
-  
+
+}
+
+.ai-think {
+  position: relative;
+  color: gray;
+  font-size: 14px;
+  padding-bottom: 15px;
+  display: block;
+  padding-left: 10px;
+}
+
+.ai-think::before {
+  content: "";
+  width: 1px;
+  height: calc(100% - 20px);
+  background: gray;
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
 }

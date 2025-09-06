@@ -7,51 +7,45 @@ export async function POST(req: Request) {
     const body = await req.json();
     const messages = body.messages;
 
-    // Convert previous messages to Gemini's format
-    const contents = [
-      // First message is the system prompt
-      {
-        role: "user",
-        parts: [{ text: systemPrompt }]
-      },
-      // Then add all conversation messages in sequence
-      ...messages.map((msg: Message) => ({
-        role: msg.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: msg.content }]
-      }))
-    ];
+    // Get the last message as the prompt
+    const lastMessage = messages[messages.length - 1];
+    const prompt = lastMessage.content;
 
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-lite:generateContent?key=${process.env.GOOGLE_API_KEY}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          contents,
-        }),
-      }
-    );
+    // Create a new Headers object
+    const headers = new Headers();
+    headers.append("Content-Type", "application/json");
+
+    const response = await fetch(`http://5.83.147.109:11434/api/generate`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model: "deepseek-r1:7b",
+        prompt: prompt,
+        stream: true,
+      }),
+    });
 
     if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`Google API error: ${errText}`);
+      throw new Error(`API error: ${response.statusText}`);
     }
 
-    const data = await response.json();
+    const streamResponse = response.body;
+    if (!streamResponse) {
+      throw new Error('No response body received');
+    }
 
-    // Extract text response
-    const generatedText =
-      data?.candidates?.[0]?.content?.parts?.[0]?.text || "No response";
-
-    return NextResponse.json({
-      content: generatedText,
+    // Just pipe the upstream response directly to the client
+    return new Response(streamResponse, {
+      headers: {
+        'Content-Type': 'application/x-ndjson',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive',
+      },
     });
   } catch (error: any) {
     console.error("Error:", error);
     return NextResponse.json(
-      { error: "Failed to get response from Gemma" },
+      { error: "Failed to get response from AI" },
       { status: 500 }
     );
   }

@@ -35,31 +35,146 @@ export default function ChatMessage({
   onRegenerate,
 }: ChatMessageProps) {
   const isUser = message.role === "user"
-  const [displayedText, setDisplayedText] = useState(
-    animateText ? "" : message.content
-  )
-
-  // Animate assistant text
-  useEffect(() => {
-    if (animateText && !isUser) {
-      let i = 0
-      const interval = setInterval(() => {
-        setDisplayedText(message.content.slice(0, i + 1))
-        i++
-        if (i >= message.content.length) {
-          clearInterval(interval)
-        }
-
-        // auto-scroll as text grows
-        const chatBox = document.querySelector(".chat-container")
-        if (chatBox) {
-          chatBox.scrollTop = chatBox.scrollHeight
-        }
-      }, 3)
-
-      return () => clearInterval(interval)
+  // Split message into markdown segments, wrapping <think>...</think> in a styled span, and render each segment as markdown
+  let segments: ReactNode[] = [];
+  if (!isUser && typeof message.content === 'string' && message.content.includes('<think>')) {
+    const regex = /<think>([\s\S]*?)<\/think>/g;
+    let lastIndex = 0;
+    let match;
+    let idx = 0;
+    while ((match = regex.exec(message.content)) !== null) {
+      // Text before <think>
+      if (match.index > lastIndex) {
+        const before = message.content.slice(lastIndex, match.index);
+        segments.push(
+          <ReactMarkdown
+            key={`before-${idx}`}
+            remarkPlugins={[remarkGfm, remarkMath]}
+            rehypePlugins={[rehypeKatex]}
+            components={{
+              code: (props: any) => {
+                const { inline, className, children, ...rest } = props;
+                const m = /language-(\w+)/.exec(className || "");
+                return !inline && m ? (
+                  <SyntaxHighlighter
+                    style={atomDark as any}
+                    language={m[1]}
+                    PreTag="div"
+                    {...rest}
+                  >
+                    {String(children).replace(/\n$/, "")}
+                  </SyntaxHighlighter>
+                ) : (
+                  <code className={className} {...rest}>
+                    {children}
+                  </code>
+                );
+              },
+            }}
+          >
+            {before}
+          </ReactMarkdown>
+        );
+      }
+      // <think>...</think> part
+      segments.push(
+        <span className="ai-think" key={`think-${idx}`}>
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm, remarkMath]}
+            rehypePlugins={[rehypeKatex]}
+            components={{
+              code: (props: any) => {
+                const { inline, className, children, ...rest } = props;
+                const m = /language-(\w+)/.exec(className || "");
+                return !inline && m ? (
+                  <SyntaxHighlighter
+                    style={atomDark as any}
+                    language={m[1]}
+                    PreTag="div"
+                    {...rest}
+                  >
+                    {String(children).replace(/\n$/, "")}
+                  </SyntaxHighlighter>
+                ) : (
+                  <code className={className} {...rest}>
+                    {children}
+                  </code>
+                );
+              },
+            }}
+          >
+            {match[1]}
+          </ReactMarkdown>
+        </span>
+      );
+      lastIndex = regex.lastIndex;
+      idx++;
     }
-  }, [animateText, message.content, isUser])
+    // Any text after last </think>
+    if (lastIndex < message.content.length) {
+      const after = message.content.slice(lastIndex);
+      segments.push(
+        <ReactMarkdown
+          key={`after-${idx}`}
+          remarkPlugins={[remarkGfm, remarkMath]}
+          rehypePlugins={[rehypeKatex]}
+          components={{
+            code: (props: any) => {
+              const { inline, className, children, ...rest } = props;
+              const m = /language-(\w+)/.exec(className || "");
+              return !inline && m ? (
+                <SyntaxHighlighter
+                  style={atomDark as any}
+                  language={m[1]}
+                  PreTag="div"
+                  {...rest}
+                >
+                  {String(children).replace(/\n$/, "")}
+                </SyntaxHighlighter>
+              ) : (
+                <code className={className} {...rest}>
+                  {children}
+                </code>
+              );
+            },
+          }}
+        >
+          {after}
+        </ReactMarkdown>
+      );
+    }
+  } else {
+    // No <think> tag, render whole message as markdown
+    segments = [
+      <ReactMarkdown
+        key="plain"
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[rehypeKatex]}
+        components={{
+          code: (props: any) => {
+            const { inline, className, children, ...rest } = props;
+            const m = /language-(\w+)/.exec(className || "");
+            return !inline && m ? (
+              <SyntaxHighlighter
+                style={atomDark as any}
+                language={m[1]}
+                PreTag="div"
+                {...rest}
+              >
+                {String(children).replace(/\n$/, "")}
+              </SyntaxHighlighter>
+            ) : (
+              <code className={className} {...rest}>
+                {children}
+              </code>
+            );
+          },
+        }}
+      >
+        {message.content}
+      </ReactMarkdown>
+    ];
+  }
 
   // Message actions
   const handleCopy = async () => {
@@ -92,93 +207,33 @@ export default function ChatMessage({
     <div className="flex flex-col my-2 w-[100%]">
       <div
         className={`relative overflow-hidden w-[100%] rounded-lg text-[16px] my-[10px] text-[#F2F2F2] ${isUser
-            ? "bg-[#26262C] ml-auto p-4 max-w-[70%] w-[auto] text-left"
+            ? "bg-[#26262C] ml-auto p-4 max-w-[70%] w-[auto] text-[14px] text-left"
             : "mr-auto text-left assistant-message w-full"
           }`}
       >
-
-        {/* Typing or Message */}
-        {isTyping && !isUser ? (
-          <div
-            className="typing-indicator flex items-end justify-start space-x-1 relative"
-            aria-live="polite"
-            aria-label="Assistant is typing"
-          >
-            <div>
-              <Image
-                src={smallLogo}
-                alt="Prompt Suite"
-                width={30}
-                height={30}
-              />
-            </div>
-
-            <span></span>
-            <span></span>
-            <span></span>
-          </div>
-        ) : (
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm, remarkMath]}
-            rehypePlugins={[rehypeKatex]}
-            components={{
-              code({
-                inline,
-                className,
-                children,
-                ...props
-              }: {
-                inline?: boolean
-                className?: string
-                children?: ReactNode
-              }) {
-                const match = /language-(\w+)/.exec(className || "")
-                return !inline && match ? (
-                  <SyntaxHighlighter
-                    style={atomDark as any}
-                    language={match[1]}
-                    PreTag="div"
-                    {...props}
-                  >
-                    {String(children).replace(/\n$/, "")}
-                  </SyntaxHighlighter>
-                ) : (
-                  <code className={className} {...props}>
-                    {children}
-                  </code>
-                )
-              },
-            }}
-          >
-            {displayedText || ""}
-          </ReactMarkdown>
-        )}
+  {segments}
       </div>
       {!isTyping && !isUser ? (
         <div className="flex gap-3 items-center assistant-icons">
           <button
-            onClick={handleLike}
             className="hover:bg-gray-700 rounded transition-colors"
             aria-label="Like message"
           >
             <Image src={like} alt="Like" width={20} height={20} />
           </button>
           <button
-            onClick={handleDislike}
             className="hover:bg-gray-700 rounded transition-colors"
             aria-label="Dislike message"
           >
             <Image src={dislike} alt="Dislike" width={20} height={20} />
           </button>
           <button
-            onClick={handleCopy}
             className="hover:bg-gray-700 rounded transition-colors"
             aria-label="Copy message"
           >
             <Image src={copy} alt="Copy" width={20} height={20} />
           </button>
           <button
-            onClick={handleRegenerate}
             className="hover:bg-gray-700 rounded transition-colors"
             aria-label="Regenerate response"
           >
@@ -189,5 +244,5 @@ export default function ChatMessage({
         <div></div>
       )}
     </div>
-  )
+  );
 }
